@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'core/audio_controller.dart';
 import 'core/auth_state.dart';
+import 'core/page_transitions.dart';
 import 'core/theme.dart';
 import 'core/theme_controller.dart';
 import 'screens/analytics_screen.dart';
@@ -15,6 +16,7 @@ import 'screens/legal_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/register_screen.dart';
+import 'screens/relax_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sounds_screen.dart';
 import 'screens/weather_screen.dart';
@@ -30,7 +32,15 @@ class RelaxApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthState()),
+        ChangeNotifierProvider(
+          create: (_) {
+            final state = AuthState();
+            // Đăng ký cleanup hooks cho logout — reset các per-session
+            // flag để user kế tiếp không kế thừa state user cũ.
+            state.onLogoutCleanup = RelaxScreen.resetIntroForLogout;
+            return state;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => ThemeController()),
         ChangeNotifierProvider(create: (_) => AudioController()),
       ],
@@ -76,63 +86,102 @@ GoRouter _buildRouter(AuthState auth) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const _Splash()),
+      // Tất cả routes dùng softPage() để có cùng cảm giác đầm thắm:
+      // fade + slight rise + slow easeOutCubic 360ms.
+      GoRoute(
+        path: '/',
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const _Splash()),
+      ),
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const OnboardingScreen()),
       ),
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const LoginScreen()),
+      ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const RegisterScreen()),
       ),
-      GoRoute(path: '/home', builder: (context, state) => const AppShell()),
+      GoRoute(
+        path: '/home',
+        pageBuilder: (context, state) {
+          final tabParam = state.uri.queryParameters['tab'];
+          final tab = int.tryParse(tabParam ?? '') ?? 0;
+          return softPage(
+            key: state.pageKey,
+            child: AppShell(initialTab: tab),
+          );
+        },
+      ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const SettingsScreen()),
       ),
       GoRoute(
         path: '/weather',
-        builder: (context, state) => const WeatherScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const WeatherScreen()),
       ),
       GoRoute(
         path: '/companion',
-        builder: (context, state) => const CompanionScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const CompanionScreen()),
       ),
       GoRoute(
         path: '/breathing',
-        builder: (context, state) => const _PushedScreen(
-          title: 'Hít thở',
-          child: BreathingScreen(),
+        pageBuilder: (context, state) => softPage(
+          key: state.pageKey,
+          child: const _PushedScreen(
+            title: 'Hít thở',
+            child: BreathingScreen(),
+          ),
         ),
       ),
       GoRoute(
         path: '/journal',
-        builder: (context, state) => const _PushedScreen(
-          title: 'Nhật ký',
-          child: JournalScreen(),
+        pageBuilder: (context, state) => softPage(
+          key: state.pageKey,
+          child: const _PushedScreen(
+            title: 'Nhật ký',
+            child: JournalScreen(),
+          ),
         ),
       ),
       GoRoute(
         path: '/sounds',
-        builder: (context, state) => const SoundsScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const SoundsScreen()),
       ),
       GoRoute(
         path: '/podcast',
-        builder: (context, state) => const SoundsScreen(category: 'PODCAST'),
+        pageBuilder: (context, state) => softPage(
+          key: state.pageKey,
+          child: const SoundsScreen(category: 'PODCAST'),
+        ),
       ),
       GoRoute(
         path: '/meditation',
-        builder: (context, state) =>
-            const SoundsScreen(category: 'MEDITATION'),
+        pageBuilder: (context, state) => softPage(
+          key: state.pageKey,
+          child: const SoundsScreen(category: 'MEDITATION'),
+        ),
       ),
       GoRoute(
         path: '/analytics',
-        builder: (context, state) => const AnalyticsScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const AnalyticsScreen()),
       ),
       GoRoute(
         path: '/legal',
-        builder: (context, state) => const LegalScreen(),
+        pageBuilder: (context, state) =>
+            softPage(key: state.pageKey, child: const LegalScreen()),
       ),
     ],
   );
@@ -165,36 +214,106 @@ class _PushedScreen extends StatelessWidget {
   }
 }
 
-class _Splash extends StatelessWidget {
+/// Splash brand: logo gradient + tên + tagline + spinner. Fade-in mềm
+/// để cảm giác "wake up" dịu thay vì flash. Hiển thị tối thiểu 3s do
+/// AuthState._minSplashDuration enforce.
+class _Splash extends StatefulWidget {
   const _Splash();
+
+  @override
+  State<_Splash> createState() => _SplashState();
+}
+
+class _SplashState extends State<_Splash> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              height: 88,
-              width: 88,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [RelaxColors.violet, RelaxColors.plum],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+        child: FadeTransition(
+          opacity: CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.06),
+              end: Offset.zero,
+            ).animate(CurvedAnimation(
+              parent: _ctrl,
+              curve: Curves.easeOutCubic,
+            )),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  height: 96,
+                  width: 96,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [RelaxColors.violet, RelaxColors.plum],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                        color: RelaxColors.violet.withValues(alpha: 0.32),
+                        blurRadius: 32,
+                        spreadRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.spa_outlined,
+                    color: Colors.white,
+                    size: 52,
+                  ),
                 ),
-                borderRadius: BorderRadius.circular(28),
-              ),
-              child: const Icon(
-                Icons.spa_outlined,
-                color: Colors.white,
-                size: 48,
-              ),
+                const SizedBox(height: 22),
+                Text(
+                  'Thi Ái',
+                  style: TextStyle(
+                    color: context.appText,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Một góc nhỏ để bạn nghỉ nhẹ ✦',
+                  style: TextStyle(
+                    color: context.appText.withValues(alpha: 0.65),
+                    fontSize: 13,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: 32),
+                const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    color: RelaxColors.violet,
+                    strokeWidth: 2.5,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
-            const CircularProgressIndicator(color: RelaxColors.violet),
-          ],
+          ),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/auth_state.dart';
 import '../core/theme.dart';
 import '../widgets/cat_mascot.dart';
+import '../widgets/soft_toast.dart';
 
 /// Trang chủ — dựng theo mockup: lời chào theo thời tiết, mèo + bong bóng
 /// thoại, lưới cảm xúc, thanh theo dõi cảm xúc, và các phương thức phù hợp.
@@ -88,10 +89,9 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       if (!mounted) return;
       if (res.statusCode == 200 || res.statusCode == 201) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          backgroundColor: RelaxColors.mint,
-          content: Text('Đã ghi cảm xúc: $label'),
-        ));
+        showSoftToast(context,
+            message: 'Đã ghi cảm xúc: $label',
+            tone: SoftToastTone.success);
         await _loadAll();
       }
     } catch (_) {
@@ -224,7 +224,21 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          const CatMascot(size: 130, emoji: '😺'),
+          // Tap vào mascot để mở màn linh thú — biến mascot từ trang
+          // trí thành cổng vào /companion (vốn là dead route).
+          GestureDetector(
+            onTap: () => context.push('/companion'),
+            child: const CatMascot(size: 130, emoji: '😺'),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Chạm vào mèo để thăm linh thú ✦',
+            style: TextStyle(
+              color: context.mutedText,
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
         ],
       ),
     );
@@ -382,8 +396,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final methods = [
       ('Thiền định', Icons.self_improvement, '/meditation'),
       ('Hít thở', Icons.air, '/breathing'),
-      ('Viết nhật ký', Icons.edit_note, '/journal'),
-      ('Nghe nhạc', Icons.headphones, '/sounds'),
+      ('Nhật ký', Icons.edit_note, '/journal'),
+      ('Nhạc', Icons.headphones, '/sounds'),
+      ('Podcast', Icons.mic_none, '/podcast'),
     ];
     return Container(
       padding: const EdgeInsets.all(16),

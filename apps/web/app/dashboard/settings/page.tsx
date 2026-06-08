@@ -270,6 +270,10 @@ const VI_SETTINGS_COPY = {
   intentRecorded: 'Backend đã ghi nhận checkout intent cho gói này.',
   upgradeFailed: 'Không hoàn tất được nâng cấp',
   upgradeFailedMessage: 'Kiểm tra backend billing rồi thử lại.',
+  upgradeFailedReason: (reason: string) => `Lỗi từ server: ${reason}`,
+  missingPaymentId:
+    'Backend không trả về ID thanh toán — không thể kích hoạt gói. Báo dev kiểm tra /v1/billing/me/checkout-session.',
+  redirectingToSepay: 'Đang chuyển tới cổng thanh toán SePay…',
   show: 'Hiển thị',
   sessionsPerPage: 'phiên / trang',
   previousPage: 'Trang trước',
@@ -424,6 +428,10 @@ const EN_SETTINGS_COPY: typeof VI_SETTINGS_COPY = {
   intentRecorded: 'Backend recorded the checkout intent for this plan.',
   upgradeFailed: 'Could not complete upgrade',
   upgradeFailedMessage: 'Check backend billing and try again.',
+  upgradeFailedReason: (reason: string) => `Server error: ${reason}`,
+  missingPaymentId:
+    'Backend did not return a payment id — cannot activate plan. Ask dev to check /v1/billing/me/checkout-session.',
+  redirectingToSepay: 'Redirecting to SePay payment gateway…',
   show: 'Show',
   sessionsPerPage: 'sessions / page',
   previousPage: 'Previous page',
@@ -1954,40 +1962,151 @@ export default function SettingsPage() {
               {deviceState === 'saving' ? copy.adding : copy.registerCurrentBrowser}
             </Button>
           </div>
-          <div className="mt-5">
-            <DataTable
-              columns={['Label', 'Platform', t('state.active'), t('catalog.col.actions')]}
-              rows={settings.pushDevices.map((device) => [
-                device.label,
-                device.platform,
-                device.active ? 'On' : 'Off',
-                <Button
-                  className="h-8 px-3 text-xs"
-                  key={device.id}
-                  onClick={async () => {
-                    try {
-                      await apiFetch(`/notifications/me/devices/${device.id}`, {
-                        method: 'DELETE',
-                      });
-                      setRefreshKey((current) => current + 1);
-                      triggerRefresh();
-                      pushToast({
-                        tone: 'success',
-                        title: copy.pushDeviceRemoved,
-                      });
-                    } catch {
-                      pushToast({
-                        tone: 'error',
-                        title: copy.pushDeviceRemoveFailed,
-                      });
-                    }
-                  }}
-                  variant="secondary"
-                >
-                  {copy.remove}
-                </Button>,
-              ])}
-            />
+          <div className="mt-5 grid gap-3">
+            {settings.pushDevices.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-violet/20 bg-violet/5 p-6 text-center text-sm text-slate-500">
+                {t('settings.devices.empty')}
+              </div>
+            ) : (
+              settings.pushDevices.map((device) => {
+                const platformLower = device.platform?.toLowerCase() ?? '';
+                const platformIcon = platformLower.includes('ios')
+                  ? '🍎'
+                  : platformLower.includes('android')
+                    ? '🤖'
+                    : platformLower.includes('web')
+                      ? '🌐'
+                      : '📱';
+                const platformLabel = platformLower.includes('ios')
+                  ? 'iOS'
+                  : platformLower.includes('android')
+                    ? 'Android'
+                    : platformLower.includes('web')
+                      ? 'Web'
+                      : device.platform || 'Device';
+                const lastSeen = device.lastSeenAt
+                  ? new Date(device.lastSeenAt).toLocaleString(locale, {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })
+                  : '—';
+                const firstSeen = device.createdAt
+                  ? new Date(device.createdAt).toLocaleDateString(locale, {
+                      dateStyle: 'short',
+                    } as Intl.DateTimeFormatOptions)
+                  : null;
+                return (
+                  <div
+                    key={device.id}
+                    className="rounded-2xl border border-violet/15 bg-white/70 p-4 shadow-sm transition hover:border-violet/30 hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet/10 text-2xl">
+                          {platformIcon}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate text-sm font-semibold text-ink">
+                              {device.label}
+                            </p>
+                            <span className="rounded-full bg-violet/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-violet">
+                              {platformLabel}
+                            </span>
+                            {device.active ? (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                                ● {t('state.active')}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                                ○ {t('state.inactive')}
+                              </span>
+                            )}
+                          </div>
+                          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500 sm:grid-cols-3">
+                            {device.deviceId ? (
+                              <div className="truncate">
+                                <dt className="inline text-slate-400">ID: </dt>
+                                <dd className="inline font-mono text-[11px] text-slate-600">
+                                  {device.deviceId.slice(0, 12)}
+                                  {device.deviceId.length > 12 ? '…' : ''}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {device.appVersion ? (
+                              <div className="truncate">
+                                <dt className="inline text-slate-400">
+                                  {t('settings.devices.appVersion')}:{' '}
+                                </dt>
+                                <dd className="inline text-slate-600">
+                                  {device.appVersion}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {device.timezone ? (
+                              <div className="truncate">
+                                <dt className="inline text-slate-400">
+                                  {t('settings.devices.timezone')}:{' '}
+                                </dt>
+                                <dd className="inline text-slate-600">
+                                  {device.timezone}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {device.provider ? (
+                              <div className="truncate">
+                                <dt className="inline text-slate-400">
+                                  {t('settings.devices.provider')}:{' '}
+                                </dt>
+                                <dd className="inline uppercase text-slate-600">
+                                  {device.provider}
+                                </dd>
+                              </div>
+                            ) : null}
+                            <div className="truncate col-span-2 sm:col-span-3">
+                              <dt className="inline text-slate-400">
+                                {t('settings.devices.lastSeen')}:{' '}
+                              </dt>
+                              <dd className="inline text-slate-600">{lastSeen}</dd>
+                              {firstSeen ? (
+                                <span className="ml-2 text-slate-400">
+                                  · {t('settings.devices.firstSeen')} {firstSeen}
+                                </span>
+                              ) : null}
+                            </div>
+                          </dl>
+                        </div>
+                      </div>
+                      <Button
+                        className="h-8 shrink-0 px-3 text-xs"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(
+                              `/notifications/me/devices/${device.id}`,
+                              { method: 'DELETE' },
+                            );
+                            setRefreshKey((current) => current + 1);
+                            triggerRefresh();
+                            pushToast({
+                              tone: 'success',
+                              title: copy.pushDeviceRemoved,
+                            });
+                          } catch {
+                            pushToast({
+                              tone: 'error',
+                              title: copy.pushDeviceRemoveFailed,
+                            });
+                          }
+                        }}
+                        variant="secondary"
+                      >
+                        {copy.remove}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </Card>
       </div>
@@ -2386,25 +2505,95 @@ export default function SettingsPage() {
             setCheckoutResult(null);
             try {
               const redirectOrigin = window.location.origin;
+              // FREE plan → MANUAL provider (no real payment). Mọi plan khác
+              // → SEPAY (production). Downgrade từ ANNUAL → MONTHLY cũng
+              // dùng SEPAY vì backend sẽ resolve plan từ planName.
+              const isDowngradeToFree = checkoutPlan.name === 'FREE';
               const result = (await apiFetch('/billing/me/checkout-session', {
                 method: 'POST',
                 body: JSON.stringify({
                   planName: checkoutPlan.name,
-                  provider: checkoutPlan.name === 'FREE' ? 'MANUAL' : 'SEPAY',
-                  description: checkoutPlan.name === 'FREE' ? `Downgrade to ${checkoutPlan.title}` : `Upgrade intent from dashboard to ${checkoutPlan.title}`,
-                  successUrl: `${redirectOrigin}/dashboard/settings?payment=success`,
+                  provider: isDowngradeToFree ? 'MANUAL' : 'SEPAY',
+                  description: isDowngradeToFree
+                    ? `Downgrade to ${checkoutPlan.title}`
+                    : `Upgrade intent from dashboard to ${checkoutPlan.title}`,
+                  successUrl: `${redirectOrigin}/dashboard/settings?payment=success&plan=${encodeURIComponent(checkoutPlan.name)}`,
                   errorUrl: `${redirectOrigin}/dashboard/settings?payment=error`,
                   cancelUrl: `${redirectOrigin}/dashboard/settings?payment=cancel`,
                 }),
-              })) as CheckoutResult;
+              })) as CheckoutResult & {
+                checkout?: {
+                  // SePay PG SDK trả checkoutUrl (form action) + checkoutFormfields
+                  // (hidden POST fields). Browser cần build <form> rồi submit POST.
+                  checkoutUrl?: string;
+                  checkoutFormfields?: Record<string, string | number>;
+                  // Provider khác (Stripe / mock) có thể trả url đơn giản cho GET redirect.
+                  url?: string;
+                };
+              };
               setCheckoutResult(result);
 
-              // No external payment provider is wired yet, so settle the
-              // pending payment through the manual confirmation endpoint to
-              // actually activate the subscription instead of leaving it
-              // PENDING forever.
               const paymentId = result.payment?.id;
-              if ((!result.configured || checkoutPlan.name === 'FREE') && paymentId) {
+              if (!paymentId) {
+                triggerRefresh();
+                pushToast({
+                  tone: 'error',
+                  title: copy.upgradeFailed,
+                  message: copy.missingPaymentId,
+                });
+                return;
+              }
+
+              // Path A1: SePay PG SDK shape — `checkoutUrl` + `checkoutFormfields`.
+              // Browser KHÔNG redirect GET được — phải build <form method=POST>
+              // submit để SePay nhận đủ fields cần thiết (order_invoice_number,
+              // amount, currency, success/error/cancel URLs...). Sau đó SePay
+              // sẽ redirect user qua QR/banking page.
+              const sepayUrl = result.checkout?.checkoutUrl;
+              const sepayFields = result.checkout?.checkoutFormfields;
+              if (
+                sepayUrl &&
+                sepayFields &&
+                Object.keys(sepayFields).length > 0 &&
+                !isDowngradeToFree
+              ) {
+                pushToast({
+                  tone: 'info',
+                  title: copy.intentCreated(checkoutPlan.title),
+                  message: copy.redirectingToSepay,
+                });
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = sepayUrl;
+                form.style.display = 'none';
+                for (const [key, value] of Object.entries(sepayFields)) {
+                  const input = document.createElement('input');
+                  input.type = 'hidden';
+                  input.name = key;
+                  input.value = String(value);
+                  form.appendChild(input);
+                }
+                document.body.appendChild(form);
+                form.submit();
+                return;
+              }
+
+              // Path A2: Simple GET redirect URL (Stripe/mock). Đây là path em
+              // dùng cho mock-checkout dev, không phải SePay PG.
+              const externalUrl = result.checkout?.url;
+              if (externalUrl && !isDowngradeToFree) {
+                pushToast({
+                  tone: 'info',
+                  title: copy.intentCreated(checkoutPlan.title),
+                  message: result.checkout?.note ?? copy.intentRecorded,
+                });
+                window.location.href = externalUrl;
+                return;
+              }
+
+              // Path B: Không có URL HOẶC downgrade-to-FREE. Auto-confirm
+              // qua /confirm endpoint để activate subscription.
+              try {
                 const activated = (await apiFetch(
                   `/billing/me/payments/${paymentId}/confirm`,
                   {
@@ -2434,21 +2623,32 @@ export default function SettingsPage() {
                   title: copy.activatedTitle(checkoutPlan.title),
                   message: copy.activatedMessage,
                 });
-              } else {
+              } catch (confirmErr) {
+                const reason =
+                  confirmErr instanceof Error
+                    ? confirmErr.message
+                    : String(confirmErr);
+                // eslint-disable-next-line no-console
+                console.error('[billing] confirm failed', confirmErr);
                 triggerRefresh();
                 pushToast({
-                  tone: 'info',
-                  title: copy.intentCreated(checkoutPlan.title),
-                  message:
-                    result.checkout?.note ??
-                    copy.intentRecorded,
+                  tone: 'error',
+                  title: copy.upgradeFailed,
+                  message: copy.upgradeFailedReason(reason),
                 });
               }
-            } catch {
+            } catch (checkoutErr) {
+              // Surface real error message thay vì generic "Kiểm tra backend".
+              const reason =
+                checkoutErr instanceof Error
+                  ? checkoutErr.message
+                  : String(checkoutErr);
+              // eslint-disable-next-line no-console
+              console.error('[billing] checkout session failed', checkoutErr);
               pushToast({
                 tone: 'error',
                 title: copy.upgradeFailed,
-                message: copy.upgradeFailedMessage,
+                message: copy.upgradeFailedReason(reason),
               });
             } finally {
               setBillingState(null);

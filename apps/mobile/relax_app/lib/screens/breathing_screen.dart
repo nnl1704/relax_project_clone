@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/theme.dart';
+import '../widgets/journey_prompt.dart';
 
 /// Một nhịp thở: bao nhiêu giây cho từng pha + số chu kỳ.
 class _Pattern {
@@ -161,6 +163,52 @@ class _BreathingScreenState extends State<BreathingScreen>
           _phase = _Phase.finished;
           _ticker?.cancel();
           _scaleCtrl.animateTo(0.7, duration: const Duration(milliseconds: 600));
+          // Haptic nhẹ báo hoàn thành — không rung mạnh.
+          HapticFeedback.lightImpact();
+          // Đợi 600ms cho animation kết thúc rồi mời tiếp. Primary CTA
+          // là "Tập 1 vòng nữa" → restart ngay tại chỗ, không phải hỏi
+          // user pick lại pattern.
+          Future.delayed(const Duration(milliseconds: 700), () {
+            if (!mounted) return;
+            showJourneyPrompt(
+              context,
+              title: 'Đã hít thở xong 🌬️',
+              subtitle:
+                  'Nhẹ nhõm hơn rồi nhỉ? Muốn tập thêm 1 vòng nữa, hay đi tiếp một bước êm?',
+              suggestions: [
+                JourneySuggestion(
+                  icon: Icons.refresh,
+                  label: 'Tập thêm 1 vòng nữa',
+                  onTap: () {
+                    if (!mounted) return;
+                    // Reset state + bắt đầu lại session ngay tức thì.
+                    setState(() {
+                      _cyclesDone = 0;
+                      _phase = _Phase.idle;
+                      _phaseRemaining = 0;
+                      _running = false;
+                    });
+                    _start();
+                  },
+                ),
+                const JourneySuggestion(
+                  icon: Icons.mood,
+                  label: 'Ghi lại cảm xúc bây giờ',
+                  route: '/home?tab=2',
+                ),
+                const JourneySuggestion(
+                  icon: Icons.edit_note,
+                  label: 'Viết vào nhật ký',
+                  route: '/journal',
+                ),
+                const JourneySuggestion(
+                  icon: Icons.headphones,
+                  label: 'Nghe nhạc êm',
+                  route: '/sounds',
+                ),
+              ],
+            );
+          });
           return;
         }
       }

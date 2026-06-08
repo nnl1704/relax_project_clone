@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
+import '../core/auth_state.dart';
 import '../core/theme.dart';
 import '../widgets/cat_mascot.dart';
 
@@ -27,14 +29,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: 'Thư giãn, hít thở và tận hưởng những khoảnh khắc bình yên.',
     ),
     _Slide(
-      emoji: '💗',
-      title: 'Đồng hành mỗi ngày',
-      body: 'Nhận lời nhắc, động viên và những gợi ý hữu ích cho bạn.',
+      emoji: '🫶',
+      title: 'Chọn phương thức\nyêu thích',
+      body:
+          'Nhạc, thiền, hít thở, viết nhật ký — pick cách bạn thấy dễ chịu nhất.',
     ),
     _Slide(
-      emoji: '🎵',
-      title: 'Đơn giản và dễ dùng',
-      body: 'Giao diện dễ thương, tối giản để bạn sử dụng mỗi ngày.',
+      emoji: '📈',
+      title: 'Theo dõi cảm xúc\n& tiến độ',
+      body:
+          'Mood check-in mỗi ngày, biểu đồ tuần — hiểu rõ nhịp bên trong mình.',
+    ),
+    _Slide(
+      emoji: '✦',
+      title: 'Sẵn sàng\nbắt đầu chưa?',
+      body: 'Đăng nhập để Thi Ái nâng niu trút bỏ nỗi buồn của bạn nha ~',
     ),
   ];
 
@@ -47,7 +56,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _finish() async {
     await const FlutterSecureStorage()
         .write(key: OnboardingScreen.seenKey, value: '1');
-    if (mounted) context.go('/login');
+    if (!mounted) return;
+    // Cập nhật in-memory state + notify router refreshListenable, nếu
+    // không sẽ kẹt loop: storage đã '1' nhưng auth.onboardingSeen vẫn
+    // false → redirect /login → /onboarding.
+    context.read<AuthState>().markOnboardingSeen();
+    context.go('/login');
   }
 
   @override
